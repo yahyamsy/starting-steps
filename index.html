@@ -72,12 +72,19 @@ const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const persp = new THREE.PerspectiveCamera(35, 1, 1, 30000);
 const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 60000);   // Front view = true elevation (no perspective)
 let camera = persp;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x9a9a90, 0.95));
-const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-300, 600, 500); scene.add(sun);
+const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-300, 600, 500); scene.add(sun, sun.target);
+const SUN_DIR = sun.position.clone().normalize();
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.radius = 3;
+// a slight shadow on the ground only: a see-through plane that shows nothing but the shadows
+const shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.ShadowMaterial({opacity:0.16}));
+shadowCatcher.rotation.x = -Math.PI/2; shadowCatcher.position.y = 0.05; shadowCatcher.receiveShadow = true;
+scene.add(shadowCatcher);
 const groundMat = new THREE.MeshLambertMaterial({color:0xd5dbd2});
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), groundMat);
 ground.rotation.x = -Math.PI/2; ground.position.y = -0.8; scene.add(ground);
@@ -135,7 +142,7 @@ function modelObject(key, cx, flat){
       mat = new THREE.MeshLambertMaterial({color:new THREE.Color(`rgb(${m.color.join(',')})`), side:THREE.DoubleSide,
         polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});
     }
-    geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, mat));
+    geo.computeVertexNormals(); const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = key !== 'grid'; g.add(mesh);
   }
   if (d.edges.length > 6){
     const e = Float32Array.from(d.edges); for (let i = 0; i < e.length; i += 3) e[i] -= cx;
@@ -214,6 +221,7 @@ function morphObject(){
   const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color:0x2b2f33}));
   // step 11: B8 turns 180 deg about a vertical axis through its top tip, while the tip travels straight from the back
   // (middle of the back edge, y = S) to the front (y = 0): its flat face then lines up with B6's front face.
+  mesh.castShadow = true;
   pivot.add(mesh, edges); pivot.position.y = S;
   mesh.position.y = edges.position.y = -S;
   const sq = [V(-S/2,0,0.15),V(S/2,0,0.15),V(S/2,S,0.15),V(-S/2,S,0.15),V(-S/2,0,0.15)];
@@ -539,6 +547,10 @@ if (q.get('step')){
   groundLine.visible = camera === ortho;
   const dist = camera.position.distanceTo(orbit.target);
   if (camera === ortho){ scene.fog.near = 1e6; scene.fog.far = 2e6; } else { scene.fog.near = dist*0.6; scene.fog.far = dist*1.6; }
+  // shadow area follows the view
+  const sh = sun.shadow.camera, half = Math.min(1500, Math.max(150, cur.frame.x1 - cur.frame.x0)*0.5 + 350);
+  if (sh.right !== half){ Object.assign(sh, {left:-half, right:half, top:half, bottom:-half, near:10, far:4000}); sh.updateProjectionMatrix(); }
+  sun.target.position.copy(orbit.target).setY(0); sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 1500);
   grid.position.x = Math.round(orbit.target.x/10)*10; grid.position.z = Math.round(orbit.target.z/10)*10;   // grid follows the view
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
