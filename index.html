@@ -98,6 +98,7 @@ function bounds(keys){
   }
   return {mn, mx, cx:(mn[0]+mx[0])/2};
 }
+const B5_DARK = new THREE.Color('rgb(38,38,38)');
 function modelObject(key, cx, flat){
   const d = SS_GEO[key], g = new THREE.Group(), b = bounds([key]);
   if (cx === undefined) cx = b.cx;
@@ -105,14 +106,33 @@ function modelObject(key, cx, flat){
     const p = Float32Array.from(m.pos); for (let i = 0; i < p.length; i += 3) p[i] -= cx;
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
     let mat;
-    if (m.tex){
+    if (key === 'B5'){
+      // B5 (Eiffel): one flat dark colour everywhere - the solid parts and the picture parts alike.
+      // Picture parts keep only their cut-out shape (alpha); the colour comes from the material,
+      // so the whole tower can later be "fogged" evenly by blending that one colour towards the sky.
+      mat = new THREE.MeshBasicMaterial({color:B5_DARK.clone(), side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});
+      if (m.tex){
+        geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uv), 2));
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+          const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+          const px = x.getImageData(0, 0, c.width, c.height);
+          for (let i = 0; i < px.data.length; i += 4){ px.data[i] = px.data[i+1] = px.data[i+2] = 255; }
+          x.putImageData(px, 0, 0);
+          const tx = new THREE.CanvasTexture(c); tx.anisotropy = 4;
+          mat.map = tx; mat.alphaTest = 0.5; mat.visible = true; mat.needsUpdate = true;
+        };
+        mat.visible = false; img.src = m.tex;                     // hidden until its cut-out shape is ready
+      }
+      mat.userData.b5 = true;
+    } else if (m.tex){
       geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uv), 2));
       const tx = loader.load(m.tex); tx.encoding = THREE.sRGBEncoding; tx.anisotropy = 4;
       const png = m.tex.startsWith('data:image/png');
       mat = new (flat ? THREE.MeshBasicMaterial : THREE.MeshLambertMaterial)({map:tx, side:THREE.DoubleSide, alphaTest: png ? 0.5 : 0});
     } else {
-      const rgb = key === 'B5' ? [58,58,58] : m.color;          // B5: the untextured (white) balcony faces made dark like the rest
-      mat = new THREE.MeshLambertMaterial({color:new THREE.Color(`rgb(${rgb.join(',')})`), side:THREE.DoubleSide,
+      mat = new THREE.MeshLambertMaterial({color:new THREE.Color(`rgb(${m.color.join(',')})`), side:THREE.DoubleSide,
         polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});
     }
     geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, mat));
@@ -120,7 +140,8 @@ function modelObject(key, cx, flat){
   if (d.edges.length > 6){
     const e = Float32Array.from(d.edges); for (let i = 0; i < e.length; i += 3) e[i] -= cx;
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(e, 3));
-    g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({color:0x2b2f33})));
+    const lm = new THREE.LineBasicMaterial({color:key === 'B5' ? B5_DARK.clone() : 0x2b2f33}); lm.userData.b5 = key === 'B5';
+    g.add(new THREE.LineSegments(lg, lm));
   }
   su.add(g);
   return {g, cx0:b.cx, w:b.mx[0]-b.mn[0], h:b.mx[2], dmin:b.mn[1], dmax:b.mx[1]};
@@ -252,6 +273,7 @@ const seg = (t, a, b) => ease(clamp01((t - a)/(b - a)));
 function initState(){
   const s = {inst:{}};
   for (const k of ['B1','B2','B3','B4','B5']) s.inst[k] = {x:OBJ[k].cx0, op:0};
+  s.inst.B5.fade = 0;
   for (const k of ['A','Bb','C']) s.inst[k] = {x:C6, op:0, pa:0, pb:0, rot:0};
   s.inst.D = {x:C6, op:0}; s.inst.grid = {op:0};
   s.frame = frameOf(s, ['B1']);
@@ -279,7 +301,7 @@ const STEPS = [
   {dur:2.2, keys:['B5','A','Bb'], pose(s,t){                                                  // 7  copy of B6 slides right 50 m
     s.inst.Bb.op = t > 0 ? 1 : 0; s.inst.Bb.x = C6 + PITCH*seg(t, 0.1, 1); }},
   {dur:3,   keys:['B5','A','Bb'], pose(s,t){ s.inst.A.pa = seg(t, 0.05, 0.95);                 // 8  middle B6 -> B7,
-    s.inst.B5.op = 1 - 0.4*seg(t, 0.05, 0.95); }},                                             //    B5 fades 40%
+    s.inst.B5.fade = 0.4*seg(t, 0.05, 0.95); }},                                             //    B5 fades 40%
   {dur:2.2, keys:['B5','C','A','Bb'], pose(s,t){                                              // 9  B7 + B6 shift right, B7 copy stays
     const e = seg(t, 0.1, 1);
     s.inst.A.x = C6 + PITCH*e; s.inst.Bb.x = C6 + PITCH*(1 + e);
@@ -323,13 +345,25 @@ function setOpacity(o, op){
     mt.opacity = op; if (!mt.userData.keepT) mt.depthWrite = op > 0.5;
   });
 }
-let cur = null;
+// B5 "fogged": its single dark colour is blended towards the sky colour (stays solid, so it looks even);
+// its ground text and height label fade by the same amount.
+function fogB5(o, fade, op){
+  const key = fade + ',' + op; if (o.fogKey === key) return; o.fogKey = key;
+  const bg = new THREE.Color(css('--bg')).getStyle().match(/\d+(\.\d+)?/g).map(Number);   // blend in screen (sRGB) values,
+  const c = new THREE.Color().setStyle(`rgb(${bg.slice(0,3).map(v => Math.round(38 + (v - 38)*fade)).join(',')})`);   // so 40% looks like 40%
+  o.g.traverse(m => {
+    const mt = m.material; if (!mt) return;
+    if (mt.userData.b5) mt.color.copy(c);
+    else mt.opacity = op*(1 - fade);
+  });
+}let cur = null;
 function apply(s){
   cur = s;
   for (const k in OBJ){
     const o = OBJ[k], st = s.inst[k];
     o.g.position.x = k === 'grid' ? s.inst.D.x : st.x;
     setOpacity(o, st.op);
+    if (k === 'B5') fogB5(o, st.fade || 0, st.op);
     if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; }
     if (o.label && o.set) o.label.setLines(morphLines(st));
   }
