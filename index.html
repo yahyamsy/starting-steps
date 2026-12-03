@@ -64,7 +64,7 @@ const TEXT = {                    // labels shown under each building (from the 
   B4: {name:'India', h:'240m'},   B5: {name:'Paris', sub:['10,000-ton'], h:'330m'},
   B9: {sub:['BUA 14,400 m²', 'Dhs 12-million']},
 };
-const MORPH = [[400, 99850], [173, 43200], [58, 14400]];   // Dhs million / BUA m² for B6, B7, B8
+const MORPH = [[400, 100000], [173, 43200], [58, 14400]];   // Dhs million / BUA m² for B6, B7, B8
 
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 THREE.ColorManagement.legacyMode = false;
@@ -258,7 +258,7 @@ const GRID_GAP = 10;                           // step 14: clear distance from t
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
 for (const k of ['B1','B2','B3','B4','B5']) groundLabel(OBJ[k], [TEXT[k].name, ...(TEXT[k].sub || [])], true);
 groundLabel(OBJ.D, TEXT.B9.sub, false);
-for (const k of ['A','Bb','C']) groundLabel(OBJ[k], ['BUA 99,850 m²', 'Dhs 400-million'], false);
+for (const k of ['A','Bb','C']) groundLabel(OBJ[k], ['BUA 100,000 m²', 'Dhs 400-million'], false);
 // morph shapes: Dhs / BUA count down while the shape changes
 function morphLines(st){
   const f = st.pb > 0 ? 1 + st.pb : st.pa, i = Math.min(1, Math.floor(f)), u = f - i;
