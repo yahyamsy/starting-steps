@@ -212,7 +212,7 @@ function morphObject(){
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24*3), 3));
   const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color:0x2b2f33}));
   // step 11: B8 turns 180 deg about a vertical axis through its top tip, while the tip travels straight from the back
-  // (middle of the back edge, y = S) to the front (y = S - S cos30) - it ends flipped inside the same footprint.
+  // (middle of the back edge, y = S) to the front (y = 0): its flat face then lines up with B6's front face.
   pivot.add(mesh, edges); pivot.position.y = S;
   mesh.position.y = edges.position.y = -S;
   const sq = [V(-S/2,0,0.15),V(S/2,0,0.15),V(S/2,S,0.15),V(-S/2,S,0.15),V(-S/2,0,0.15)];
@@ -307,18 +307,17 @@ const STEPS = [
     s.inst.A.x = C6 + PITCH*e; s.inst.Bb.x = C6 + PITCH*(1 + e);
     Object.assign(s.inst.C, {op: t > 0 ? 1 : 0, x:C6, pa:1}); }},
   {dur:3,   keys:['B5','C','A','Bb'], pose(s,t){ s.inst.C.pb = seg(t, 0.05, 0.95); }},       // 10 left B7 -> B8
-  {dur:1,   keys:['B5','D','C','A','Bb'], pose(s,t){                                          // 11 all at once, 1 s: shift right,
-    const e = ease(t), f = t;                                                                    //    B9 fades in, B8 turns 180
-    s.inst.C.x = C6 + PITCH*e; s.inst.A.x = C6 + PITCH*(1 + e); s.inst.Bb.x = C6 + PITCH*(2 + e);
-    s.inst.D.op = f; s.inst.C.rot = Math.PI*f; }},
-  {dur:3,   keys:['B5','D','C','A','Bb','grid'], pose(s,t){                                   // 12 3x space right of B9, grid;
-    const e = seg(t, 0, 0.6), D = s.inst.D, wD = OBJ.D.w;                                     //    grid-to-B5 = grid-to-B8
-    const gapR = (s.inst.C.x - S/2) - (D.x + wD/2);
-    const b8Left = D.x + wD/2 + 3*gapR, gridToB8 = b8Left - (D.x + GRID_R);
-    const b5Right = D.x + GRID_L - gridToB8, moveL = (s.inst.B5.x + OBJ.B5.w/2) - b5Right;
+  {dur:1.5, keys:['B5','C','A','Bb'], pose(s,t){ s.inst.C.rot = Math.PI*ease(t); }},          // 11 B8 turns 180 (tip back -> front)
+  {dur:1,   keys:['B5','D','C','A','Bb'], pose(s,t){ s.inst.D.op = t; }},                     // 12 B9 fades in (1 s) on top of B8
+  {dur:2,   keys:['B5','D','C','A','Bb','grid'], pose(s,t){                                   // 13 B8, B7, B6 slide right away from B9
+    const e = ease(t), D = s.inst.D, wD = OBJ.D.w;                                            //    (gap = 3x what a 50 m pitch gives);
+    const gap0 = PITCH - S/2 - wD/2, b8Left = D.x + wD/2 + 3*gap0;                            //    B5 moves left so that, once the grid
+    const shiftR = b8Left + S/2 - s.inst.C.x;                                                 //    shows, grid-to-B5 = grid-to-B8
+    const gridToB8 = b8Left - (D.x + GRID_R), b5Right = D.x + GRID_L - gridToB8;
+    const moveL = (s.inst.B5.x + OBJ.B5.w/2) - b5Right;
     for (const k of ['B1','B2','B3','B4','B5']) s.inst[k].x -= moveL*e;
-    for (const k of ['C','A','Bb']) s.inst[k].x += 2*gapR*e;
-    s.inst.grid.op = t > 0 ? 1 : 0; }},                                                        //    grid shows at once
+    for (const k of ['C','A','Bb']) s.inst[k].x += shiftR*e; }},
+  {dur:0.6, keys:['B5','D','C','A','Bb','grid'], pose(s,t){ s.inst.grid.op = t; }},           // 14 grid appears
 ];
 function runStep(s, i, t){
   const st = STEPS[i], f0 = s.frame, end = clone(s);
@@ -364,7 +363,7 @@ function apply(s){
     o.g.position.x = k === 'grid' ? s.inst.D.x : st.x;
     setOpacity(o, st.op);
     if (k === 'B5') fogB5(o, st.fade || 0, st.op);
-    if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; o.pivot.position.y = S - S*Math.cos(TURN_IN)*st.rot/Math.PI; }
+    if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; o.pivot.position.y = S*(1 - st.rot/Math.PI); }   // tip: back edge -> front face line (y = 0, like B6's front)
     if (o.label && o.set) o.label.setLines(morphLines(st));
   }
 }
