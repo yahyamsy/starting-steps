@@ -98,7 +98,7 @@ function bounds(keys){
   }
   return {mn, mx, cx:(mn[0]+mx[0])/2};
 }
-const B5_RGB = 90, B5_DARK = new THREE.Color(`rgb(${B5_RGB},${B5_RGB},${B5_RGB})`);   // B5 colour (one grey)
+const B5_EDGE = 40, B5_RGB = 120, B5_DARK = new THREE.Color(`rgb(${B5_RGB},${B5_RGB},${B5_RGB})`);   // B5 colour (one grey)
 function modelObject(key, cx, flat){
   const d = SS_GEO[key], g = new THREE.Group(), b = bounds([key]);
   if (cx === undefined) cx = b.cx;
@@ -110,7 +110,7 @@ function modelObject(key, cx, flat){
       // B5 (Eiffel): one flat dark colour everywhere - the solid parts and the picture parts alike.
       // Picture parts keep only their cut-out shape (alpha); the colour comes from the material,
       // so the whole tower can later be "fogged" evenly by blending that one colour towards the sky.
-      mat = new THREE.MeshBasicMaterial({color:B5_DARK.clone(), side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});
+      mat = new THREE.MeshLambertMaterial({color:B5_DARK.clone(), side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});   // lit: shows the parts
       if (m.tex){
         geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uv), 2));
         const img = new Image();
@@ -125,7 +125,7 @@ function modelObject(key, cx, flat){
         };
         mat.visible = false; img.src = m.tex;                     // hidden until its cut-out shape is ready
       }
-      mat.userData.b5 = true;
+      mat.userData.b5 = B5_RGB;
     } else if (m.tex){
       geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uv), 2));
       const tx = loader.load(m.tex); tx.encoding = THREE.sRGBEncoding; tx.anisotropy = 4;
@@ -140,7 +140,8 @@ function modelObject(key, cx, flat){
   if (d.edges.length > 6){
     const e = Float32Array.from(d.edges); for (let i = 0; i < e.length; i += 3) e[i] -= cx;
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(e, 3));
-    const lm = new THREE.LineBasicMaterial({color:key === 'B5' ? B5_DARK.clone() : 0x2b2f33}); lm.userData.b5 = key === 'B5';
+    const lm = new THREE.LineBasicMaterial({color:key === 'B5' ? new THREE.Color(`rgb(${B5_EDGE},${B5_EDGE},${B5_EDGE})`) : 0x2b2f33});
+    if (key === 'B5') lm.userData.b5 = B5_EDGE;                 // darker edge lines bring out the lattice detail
     g.add(new THREE.LineSegments(lg, lm));
   }
   su.add(g);
@@ -349,10 +350,10 @@ function setOpacity(o, op){
 function fogB5(o, fade, op){
   const key = fade + ',' + op; if (o.fogKey === key) return; o.fogKey = key;
   const bg = new THREE.Color(css('--bg')).getStyle().match(/\d+(\.\d+)?/g).map(Number);   // blend in screen (sRGB) values,
-  const c = new THREE.Color().setStyle(`rgb(${bg.slice(0,3).map(v => Math.round(B5_RGB + (v - B5_RGB)*fade)).join(',')})`);   // so 40% looks like 40%
   o.g.traverse(m => {
     const mt = m.material; if (!mt) return;
-    if (mt.userData.b5) mt.color.copy(c);
+    const base = mt.userData.b5;                                // so 40% looks like 40%
+    if (base) mt.color.setStyle(`rgb(${bg.slice(0,3).map(v => Math.round(base + (v - base)*fade)).join(',')})`);
     else mt.opacity = op*(1 - fade);
   });
 }let cur = null;
