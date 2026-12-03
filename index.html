@@ -12,19 +12,17 @@
 html,body{margin:0;height:100%}
 body{background:var(--bg);font-family:var(--font);overflow:hidden;color:var(--ink);-webkit-user-select:none;user-select:none}
 #view{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
-.views{position:fixed;top:12px;right:12px;display:flex;gap:6px}
-button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;cursor:pointer}
-.views button{font-size:13px;padding:6px 12px}
+.views{position:fixed;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));display:flex;gap:6px}   /* bottom right, over the scene */
+button{font:inherit;color:var(--ink);background:rgba(255,255,255,.18);border:1px solid rgba(127,127,127,.35);border-radius:8px;cursor:pointer;text-shadow:0 0 3px var(--halo)}   /* see-through */
+.views button{font-size:13px;padding:0 12px;height:44px}
 .views button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
 .bar{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:22px}   /* no panel: floats over the scene */
-.bar button{width:56px;height:44px;font-size:24px;font-weight:700;line-height:1;background:rgba(255,255,255,.35);border-color:rgba(127,127,127,.3)}
-.bar button:hover{background:rgba(255,255,255,.6)}
+.bar button{width:56px;height:44px;font-size:24px;font-weight:700;line-height:1}
+button:hover{background:rgba(255,255,255,.45)}
 .bar button:disabled{opacity:.35;cursor:default}
-.hint{position:fixed;right:12px;bottom:12px;font-size:11.5px;color:var(--ink-2);max-width:260px;text-align:right}
-#turn{display:none;position:fixed;top:12px;left:12px;right:12px;text-align:center;font-size:13px;padding:6px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+.hint{position:fixed;left:12px;top:10px;font-size:11.5px;color:var(--ink-2);max-width:420px}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (pointer:coarse){ .hint{display:none} }
-@media (pointer:coarse) and (orientation:portrait){ #turn{display:block} .views{top:52px} }
 </style>
 </head>
 <body>
@@ -33,7 +31,6 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   <button data-view="iso" class="on">3D</button><button data-view="front">Front</button><button id="fit" title="Frame the current step again">Fit</button><button id="full" title="Full screen (landscape on phones)">&#x26F6;</button>
 </div>
 <div class="bar"><button id="prev" aria-label="Previous step">&lt;</button><button id="next" aria-label="Next step">&gt;</button></div>
-<div id="turn">Turn your phone sideways (landscape) for the best view</div>
 <div class="hint">&lt; &gt; or arrow keys: steps · drag: rotate · right-drag / Shift-drag: pan · wheel: zoom</div>
 
 <script>
@@ -421,7 +418,7 @@ function frameCamera(f){
   }
   orbit.target.set((f.x0 + f.x1)/2, f.h*0.4, (FRONT_REACH - f.d)/2);
   orbit.radius = Math.max(f.h, f.x1 - f.x0)*2;
-  const W = innerWidth, Hh = innerHeight, bot = -1 + 2*10/Hh, top = 1 - 2*Math.min(56, Hh*0.12)/Hh;   // buttons may sit over the scene
+  const W = innerWidth, Hh = innerHeight, bot = -1 + 2*10/Hh, top = 1 - 2*Math.min(24, Hh*0.05)/Hh;   // buttons may sit over the scene
   for (let it = 0; it < 6; it++){
     applyOrbit(); camera.updateMatrixWorld();
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
