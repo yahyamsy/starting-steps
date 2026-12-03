@@ -145,7 +145,21 @@ function modelObject(key, cx, flat){
     geo.computeVertexNormals(); const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = key !== 'grid'; g.add(mesh);
   }
   if (d.edges.length > 6){
-    const e = Float32Array.from(d.edges); for (let i = 0; i < e.length; i += 3) e[i] -= cx;
+    let src = d.edges;
+    if (key === 'B5'){
+      // B5's cut-out picture panels: their outline edges cross the see-through parts as meaningless lines -> drop them
+      const r = v => Math.round(v*20)/20, pk = (a, i) => `${r(a[i])},${r(a[i+1])},${r(a[i+2])}`;
+      const seg = (p, q) => p < q ? p + '|' + q : q + '|' + p;
+      const pic = new Set();
+      for (const m of d.mats) if (m.tex) for (let i = 0; i < m.pos.length; i += 9){
+        const a = pk(m.pos, i), b = pk(m.pos, i+3), c = pk(m.pos, i+6);
+        pic.add(seg(a, b)); pic.add(seg(b, c)); pic.add(seg(c, a));
+      }
+      src = [];
+      for (let i = 0; i < d.edges.length; i += 6)
+        if (!pic.has(seg(pk(d.edges, i), pk(d.edges, i+3)))) src.push(...d.edges.slice(i, i+6));
+    }
+    const e = Float32Array.from(src); for (let i = 0; i < e.length; i += 3) e[i] -= cx;
     const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(e, 3));
     const lm = new THREE.LineBasicMaterial({color:key === 'B5' ? new THREE.Color(`rgb(${B5_EDGE},${B5_EDGE},${B5_EDGE})`) : 0x2b2f33});
     if (key === 'B5') lm.userData.b5 = B5_EDGE;                 // darker edge lines bring out the lattice detail
