@@ -12,34 +12,26 @@
 html,body{margin:0;height:100%}
 body{background:var(--bg);font-family:var(--font);overflow:hidden;color:var(--ink);-webkit-user-select:none;user-select:none}
 #view{position:fixed;inset:0;display:block;width:100%;height:100%;touch-action:none}
-#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
-.lbl{position:absolute;left:0;top:0;white-space:nowrap;text-align:center;line-height:1.25;font-size:14px;
-  text-shadow:0 0 3px var(--halo),0 0 6px var(--halo),0 0 10px var(--halo);font-variant-numeric:tabular-nums;will-change:transform}
-.lbl b{display:block;font-size:16px}
-.lbl.h{font-weight:700;font-size:15px;color:var(--accent)}
 .views{position:fixed;top:12px;right:12px;display:flex;gap:6px}
 button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .views button{font-size:13px;padding:6px 12px}
 .views button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
-.bar{position:fixed;left:50%;bottom:calc(12px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;
-  background:var(--surface-50);border:1px solid var(--line);border-radius:14px;padding:6px}
-.bar button{width:56px;height:44px;font-size:24px;font-weight:700;line-height:1}
+.bar{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:22px}   /* no panel: floats over the scene */
+.bar button{width:56px;height:44px;font-size:24px;font-weight:700;line-height:1;background:var(--surface-50);border-color:rgba(127,127,127,.35);backdrop-filter:blur(2px)}
 .bar button:disabled{opacity:.35;cursor:default}
-#stepno{min-width:86px;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
 .hint{position:fixed;right:12px;bottom:12px;font-size:11.5px;color:var(--ink-2);max-width:260px;text-align:right}
 #turn{display:none;position:fixed;top:12px;left:12px;right:12px;text-align:center;font-size:13px;padding:6px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (pointer:coarse){ .hint{display:none} .lbl{font-size:12px} .lbl b{font-size:13.5px} .lbl.h{font-size:13px} }
+@media (pointer:coarse){ .hint{display:none} }
 @media (pointer:coarse) and (orientation:portrait){ #turn{display:block} .views{top:52px} }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="labels"></div>
 <div class="views">
   <button data-view="iso" class="on">3D</button><button data-view="front">Front</button><button id="fit" title="Frame the current step again">Fit</button><button id="full" title="Full screen (landscape on phones)">&#x26F6;</button>
 </div>
-<div class="bar"><button id="prev" aria-label="Previous step">&lt;</button><span id="stepno">Step 1 / 12</span><button id="next" aria-label="Next step">&gt;</button></div>
+<div class="bar"><button id="prev" aria-label="Previous step">&lt;</button><button id="next" aria-label="Next step">&gt;</button></div>
 <div id="turn">Turn your phone sideways (landscape) for the best view</div>
 <div class="hint">&lt; &gt; or arrow keys: steps · drag: rotate · right-drag / Shift-drag: pan · wheel: zoom</div>
 
@@ -88,6 +80,9 @@ const sun = new THREE.DirectionalLight(0xffffff, 0.75); sun.position.set(-300, 6
 const groundMat = new THREE.MeshLambertMaterial({color:0xd5dbd2});
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), groundMat);
 ground.rotation.x = -Math.PI/2; ground.position.y = -0.8; scene.add(ground);
+const grid = new THREE.GridHelper(2400, 240, 0x000000, 0x000000);   // 10 m ground grid, as in the tents page
+grid.material.transparent = true; grid.material.opacity = 0.12; grid.position.y = 0.02; scene.add(grid);
+scene.fog = new THREE.Fog(0xffffff, 1e5, 2e5);     // fades the far grid and ground only (buildings and text have fog off)
 const groundLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-30000,0,0), new THREE.Vector3(30000,0,0)]), new THREE.LineBasicMaterial({color:0x7d8790}));
 scene.add(groundLine);                         // ground line for the Front view
 const su = new THREE.Group(); su.rotation.x = -Math.PI/2; scene.add(su);   // SketchUp axes -> three.js axes
@@ -129,13 +124,55 @@ function modelObject(key, cx, flat){
   return {g, cx0:b.cx, w:b.mx[0]-b.mn[0], h:b.mx[2], dmin:b.mn[1], dmax:b.mx[1]};
 }
 
-// height dimension: vertical line just left of the building with end ticks; the text sits at the top tick
+// Text drawn on a flat plate (3D, fixed in the scene). Plate's own axes: text runs +x, up +y, faces +z.
+// `template` = longest lines expected, so the plate size never changes when the numbers count down.
+function textPlate(template, lineH, color, boldFirst){
+  const PX = 96, c = document.createElement('canvas'), ctx = c.getContext('2d');
+  const font = i => `${boldFirst && i === 0 ? 700 : 500} ${PX*0.78}px system-ui, "Segoe UI", sans-serif`;
+  let w = 0; template.forEach((s, i) => { ctx.font = font(i); w = Math.max(w, ctx.measureText(s).width); });
+  c.width = Math.ceil(w + PX*0.3); c.height = PX*template.length;
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
+  const mat = new THREE.MeshBasicMaterial({map:tex, transparent:true, depthWrite:false, side:THREE.DoubleSide});
+  mat.userData.keepT = true;
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(c.width/PX*lineH, c.height/PX*lineH), mat);
+  plate.userData.len = c.width/PX*lineH; plate.userData.ht = c.height/PX*lineH;
+  let last = null;
+  plate.setLines = lines => {
+    const key = lines.join('\n'); if (key === last) return; last = key;
+    ctx.clearRect(0, 0, c.width, c.height); ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = PX*0.14;   // light halo keeps it readable
+    lines.forEach((s, i) => { ctx.font = font(i); ctx.strokeText(s, c.width/2, PX*(i + 0.5)); ctx.fillText(s, c.width/2, PX*(i + 0.5)); });
+    tex.needsUpdate = true;
+  };
+  plate.setLines(template);
+  return plate;
+}
+const GREY = '#6f767d';
+// height: grey vertical line on the building's centre line (just in front of it), text centred above the top.
+// Both are fixed in the scene, facing the front.
 function heightDim(o, text){
-  const gap = Math.max(4, o.h*0.05), x = -o.w/2 - gap, t = gap*0.6, y = -1;
-  const pts = [V(x,y,0),V(x,y,o.h), V(x-t,y,0),V(x+t,y,0), V(x-t,y,o.h),V(x+t,y,o.h)];
-  const line = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x1d5fd1}));
-  o.g.add(line);
-  o.dim = {line, top:V(x, y, o.h), text};
+  const y = Math.min(o.dmin, 0) - 1, t = Math.max(2, o.h*0.02);
+  const pts = [V(0,y,0),V(0,y,o.h), V(-t,y,0),V(t,y,0), V(-t,y,o.h),V(t,y,o.h)];
+  const g = new THREE.Group();
+  g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x8a9096})));
+  const lineH = Math.max(6, o.h*0.065), plate = textPlate([text], lineH, GREY, true);
+  plate.rotation.x = Math.PI/2; plate.position.set(0, y, o.h + lineH*0.6);
+  g.add(plate); o.g.add(g);
+  o.dim = g;
+}
+// name / figures text lying flat on the ground in front of the building, as in the SketchUp model:
+// it reads from the front towards the building, letters' tops pointing left; the line nearest the building ends 8 m from it.
+// In the Front view the same text stands up below the ground line instead (flat text can't be seen side-on).
+const LABEL_H = 12;                           // line height on the ground, m (model text ~11 m letters)
+function groundLabel(o, template, bold){
+  const plate = textPlate(template, LABEL_H, '#1b2229', bold);
+  o.g.add(plate); o.label = plate;
+  const yEnd = Math.min(o.dmin, 0) - 8;
+  plate.place = front => {
+    if (front){ plate.scale.setScalar(0.6); plate.rotation.set(Math.PI/2, 0, 0); plate.position.set(0, Math.min(o.dmin, 0) - 2, -(plate.userData.ht*0.3 + 4)); }
+    else { plate.scale.setScalar(1); plate.rotation.set(0, 0, Math.PI/2); plate.position.set(0, yEnd - plate.userData.len/2, 0.3); }
+  };
+  plate.place(false);
 }
 
 /* ---------- B6 -> B7 -> B8 (one shape that morphs) ----------
@@ -186,22 +223,21 @@ OBJ.A = morphObject(); OBJ.Bb = morphObject(); OBJ.C = morphObject();
 for (const k of ['B1','B2','B3','B4','B5']) heightDim(OBJ[k], TEXT[k].h);
 heightDim(OBJ.A, '330m');                    // B6 height (shown until it turns into B7; copies show none)
 const C6 = bounds(['B6']).cx;                 // where B6 stands in the model
+const gb = bounds(['grid']), GRID_L = gb.mn[0] - b9.cx, GRID_R = gb.mx[0] - b9.cx;   // grid edges relative to B9's centre
 
-/* ---------- labels (HTML, follow the buildings on screen) ---------- */
-const labelsEl = document.getElementById('labels');
-function mkLabel(cls){ const d = document.createElement('div'); d.className = 'lbl' + (cls ? ' ' + cls : ''); labelsEl.appendChild(d); return d; }
-for (const k in OBJ){ if (k !== 'grid') OBJ[k].label = mkLabel(); if (OBJ[k].dim) OBJ[k].dim.label = mkLabel('h'); }
+/* ---------- ground text ---------- */
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
-function labelHTML(k, st){
-  if (TEXT[k] || k === 'D'){
-    const t = TEXT[k === 'D' ? 'B9' : k];
-    return (t.name ? `<b>${t.name}</b>` : '') + (t.sub || []).map(s => `<div>${s}</div>`).join('');
-  }
-  // morph shapes: Dhs / BUA count down while the shape changes
+for (const k of ['B1','B2','B3','B4','B5']) groundLabel(OBJ[k], [TEXT[k].name, ...(TEXT[k].sub || [])], true);
+groundLabel(OBJ.D, TEXT.B9.sub, false);
+for (const k of ['A','Bb','C']) groundLabel(OBJ[k], ['Dhs 400-million', 'BUA 99,850 m²'], false);
+// morph shapes: Dhs / BUA count down while the shape changes
+function morphLines(st){
   const f = st.pb > 0 ? 1 + st.pb : st.pa, i = Math.min(1, Math.floor(f)), u = f - i;
   const lo = MORPH[i], hi = MORPH[Math.min(2, i+1)];
-  return `<div>Dhs ${fmtInt(lo[0] + (hi[0]-lo[0])*u)}-million</div><div>BUA ${fmtInt(lo[1] + (hi[1]-lo[1])*u)} m²</div>`;
+  return [`Dhs ${fmtInt(lo[0] + (hi[0]-lo[0])*u)}-million`, `BUA ${fmtInt(lo[1] + (hi[1]-lo[1])*u)} m²`];
 }
+const FRONT_REACH = Math.max(...Object.values(OBJ).filter(o => o.label).map(o => o.label.userData.len)) + 10;   // ground text depth
+su.traverse(m => { if (m.material) m.material.fog = false; });   // only the ground and grid fade with distance
 
 /* ---------- the steps ---------- */
 const clamp01 = x => Math.max(0, Math.min(1, x));
@@ -221,8 +257,7 @@ function frameOf(s, keys){
   let x0 = 1e9, x1 = -1e9, h = 0, d = 0;
   for (const k of keys){
     const o = OBJ[k], x = k === 'grid' ? s.inst.D.x : s.inst[k].x;
-    const left = o.dim ? -o.w/2 - Math.max(4, o.h*0.05) - 6 : -o.w/2;
-    x0 = Math.min(x0, x + left); x1 = Math.max(x1, x + o.w/2); h = Math.max(h, o.h); d = Math.max(d, Math.min(o.dmax, 40));
+    x0 = Math.min(x0, x - o.w/2); x1 = Math.max(x1, x + o.w/2); h = Math.max(h, o.h); d = Math.max(d, Math.min(o.dmax, 40));
   }
   return {x0, x1, h, d};
 }
@@ -247,10 +282,12 @@ const STEPS = [
     const e = seg(t, 0, 0.6), f = clamp01((t - 0.6)/0.4);
     s.inst.C.x = C6 + PITCH*e; s.inst.A.x = C6 + PITCH*(1 + e); s.inst.Bb.x = C6 + PITCH*(2 + e);
     s.inst.D.op = f; s.inst.C.rot = Math.PI*ease(f); }},
-  {dur:3,   keys:['B5','D','C','A','Bb','grid'], pose(s,t){                                   // 12 3x space either side of B9, grid
-    const e = seg(t, 0, 0.6), D = s.inst.D, wD = OBJ.D.w;
-    const gapL = (D.x - wD/2) - (s.inst.B5.x + OBJ.B5.w/2), gapR = (s.inst.C.x - S/2) - (D.x + wD/2);
-    for (const k of ['B1','B2','B3','B4','B5']) s.inst[k].x -= 2*gapL*e;
+  {dur:3,   keys:['B5','D','C','A','Bb','grid'], pose(s,t){                                   // 12 3x space right of B9, grid;
+    const e = seg(t, 0, 0.6), D = s.inst.D, wD = OBJ.D.w;                                     //    grid-to-B5 = grid-to-B8
+    const gapR = (s.inst.C.x - S/2) - (D.x + wD/2);
+    const b8Left = D.x + wD/2 + 3*gapR, gridToB8 = b8Left - (D.x + GRID_R);
+    const b5Right = D.x + GRID_L - gridToB8, moveL = (s.inst.B5.x + OBJ.B5.w/2) - b5Right;
+    for (const k of ['B1','B2','B3','B4','B5']) s.inst[k].x -= moveL*e;
     for (const k of ['C','A','Bb']) s.inst[k].x += 2*gapR*e;
     s.inst.grid.op = seg(t, 0.6, 1); }},
 ];
@@ -272,7 +309,12 @@ function stateAt(i, t){                       // state while step i (0-based) is
 function setOpacity(o, op){
   if (o.op === op) return; o.op = op;
   o.g.visible = op > 0.002;
-  o.g.traverse(m => { if (m.material){ m.material.transparent = op < 0.999; m.material.opacity = op; m.material.depthWrite = op > 0.5; } });
+  o.g.traverse(m => {
+    const mt = m.material; if (!mt) return;
+    const tr = mt.userData.keepT || op < 0.999;
+    if (mt.transparent !== tr){ mt.transparent = tr; mt.needsUpdate = true; }   // without needsUpdate the fade never shows
+    mt.opacity = op; if (!mt.userData.keepT) mt.depthWrite = op > 0.5;
+  });
 }
 let cur = null;
 function apply(s){
@@ -282,12 +324,14 @@ function apply(s){
     o.g.position.x = k === 'grid' ? s.inst.D.x : st.x;
     setOpacity(o, st.op);
     if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; }
-    if (o.dim) o.dim.line.visible = !o.set || (st.pa === 0);
+    if (o.dim) o.dim.visible = !o.set || (st.pa === 0);
+    if (o.label && o.set) o.label.setLines(morphLines(st));
   }
 }
+function placeLabels(){ const front = camera === ortho; for (const k in OBJ) if (OBJ[k].label) OBJ[k].label.place(front); }
 
 /* ---------- camera: orbit / pan / zoom + framing each step ---------- */
-const VIEWS = {iso:{theta:0.4, phi:1.36}, front:{theta:0, phi:Math.PI/2}};
+const VIEWS = {iso:{theta:0.4, phi:1.2}, front:{theta:0, phi:Math.PI/2}};
 let viewName = 'iso';
 const orbit = {target:V(0,50,0), theta:VIEWS.iso.theta, phi:VIEWS.iso.phi, radius:300};
 function applyOrbit(){
@@ -302,20 +346,31 @@ function applyOrbit(){
   } else camera.position.copy(t).addScaledVector(dir, orbit.radius);
   camera.lookAt(t);
 }
+// Frame the step: buildings (to their tops) and their ground text must fit between a strip at the top
+// (view buttons) and the step buttons at the bottom. Solved by projecting the corner points a few times.
 function frameCamera(f){
-  const vf = persp.fov*Math.PI/180, hf = 2*Math.atan(Math.tan(vf/2)*persp.aspect);
-  const w = (f.x1 - f.x0)*Math.abs(Math.cos(orbit.theta)) + f.d*Math.abs(Math.sin(orbit.theta));
-  // keep the bottom of the screen (labels + step buttons) and a strip at the top free
-  const vh = innerHeight, R = Math.min(150, vh*0.3), T = Math.min(50, vh*0.08);
-  const hh = f.h*1.04*vh/(vh - R - T);                        // room for the labels under the ground line
-  const dist = Math.max(hh/(2*Math.tan(vf/2)), w*1.08/(2*Math.tan(hf/2)));
-  orbit.target.set((f.x0 + f.x1)/2, hh/2 - hh*R/vh, -f.d/2);
-  orbit.radius = dist + f.d/2;
+  const front = camera === ortho;
+  const pts = [];                                             // model coords -> three.js: (x, z, -y)
+  for (const x of [f.x0, f.x1]){
+    pts.push(V(x, f.h, -f.d/2));
+    if (front) pts.push(V(x, -1.2*LABEL_H - 6, 0));
+    else pts.push(V(x, 0, FRONT_REACH), V(x, 0, -f.d));
+  }
+  orbit.target.set((f.x0 + f.x1)/2, f.h*0.4, (FRONT_REACH - f.d)/2);
+  orbit.radius = Math.max(f.h, f.x1 - f.x0)*2;
+  const W = innerWidth, Hh = innerHeight, bot = -1 + 2*Math.min(90, Hh*0.22)/Hh, top = 1 - 2*Math.min(56, Hh*0.12)/Hh;
+  for (let it = 0; it < 6; it++){
+    applyOrbit(); camera.updateMatrixWorld();
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const p of pts){ const q = p.clone().project(camera); x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+    pan(-((x0 + x1)/2)/2*W, ((y0 + y1)/2 - (bot + top)/2)/2*Hh);
+    orbit.radius *= Math.max((x1 - x0)/1.9, (y1 - y0)/(top - bot));
+  }
   applyOrbit();
 }
 function setView(v){
   viewName = v; orbit.theta = VIEWS[v].theta; orbit.phi = VIEWS[v].phi;
-  camera = v === 'front' ? ortho : persp;
+  camera = v === 'front' ? ortho : persp; placeLabels();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (cur) frameCamera(cur.frame);
 }
@@ -366,7 +421,7 @@ canvas.addEventListener('pointermove', e => {
   }
   if (e.pointerType === 'mouse') drag = mouseMode(e);
   if (drag === 'rotate'){
-    if (camera === ortho){ camera = persp; viewName = 'iso'; document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === 'iso')); }
+    if (camera === ortho){ camera = persp; viewName = 'iso'; placeLabels(); document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === 'iso')); }
     orbit.theta -= dx*0.006; orbit.phi -= dy*0.006;
   } else pan(dx, dy);
   applyOrbit();
@@ -377,8 +432,8 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); userMoved(); zoomAt(
 
 /* ---------- step buttons ---------- */
 let step = 0, anim = null;                    // anim: {i, t0, camFree}
-const prevB = document.getElementById('prev'), nextB = document.getElementById('next'), stepNo = document.getElementById('stepno');
-function showStepNo(){ stepNo.textContent = `Step ${step + 1} / ${STEPS.length}`; prevB.disabled = step === 0; nextB.disabled = step === STEPS.length - 1 && !anim; }
+const prevB = document.getElementById('prev'), nextB = document.getElementById('next');
+function showStepNo(){ prevB.disabled = step === 0; nextB.disabled = step === STEPS.length - 1 && !anim; }
 function play(i){ step = i; anim = {i, t0:performance.now(), camFree:false}; showStepNo(); }
 function jump(i){ step = i; anim = null; apply(stateAt(i, 1)); frameCamera(cur.frame); showStepNo(); }
 function next(){
@@ -400,56 +455,24 @@ document.getElementById('full').addEventListener('click', async () => {
   } catch {}
 });
 
-/* ---------- labels on screen ---------- */
-const tmp = V();
-function placeAt(el, x, y, z, html, op, dx, dy){
-  if (op < 0.02){ if (el.style.display !== 'none') el.style.display = 'none'; return; }
-  tmp.set(x, z, -y).project(camera);          // model -> three.js -> screen
-  if (tmp.z > 1){ el.style.display = 'none'; return; }
-  el.style.display = '';
-  if (el._html !== html){ el.innerHTML = html; el._html = html; }
-  el.style.opacity = op;
-  const sx = (tmp.x + 1)/2*innerWidth, sy = (1 - tmp.y)/2*innerHeight;
-  el._sx = sx; el._sy = sy;
-  el.style.transform = `translate(${sx}px,${sy}px) translate(${dx},${dy})`;
+/* ---------- keep the phone screen on while the page is open ---------- */
+let wakeLock = null;
+async function keepAwake(){
+  try {
+    if ('wakeLock' in navigator && document.visibilityState === 'visible' && !wakeLock){
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch {}
 }
-function updateLabels(){
-  const names = [];
-  for (const k in OBJ){
-    const o = OBJ[k], st = cur.inst[k]; if (!o.label && !o.dim) continue;
-    const x = o.g.position.x, op = st.op;
-    if (o.label){ placeAt(o.label, x, Math.min(o.dmin, 0) - 2, 0, labelHTML(k, st), op, '-50%', '10px'); if (o.label.style.display !== 'none') names.push(o.label); }
-    if (o.dim) placeAt(o.dim.label, x + o.dim.top.x, o.dim.top.y, o.dim.top.z, o.dim.text, o.dim.line.visible ? op : 0, 'calc(-100% - 6px)', '-50%');
-  }
-  // labels that would overlap slide sideways; a thin leader line then points to their building
-  names.sort((a, b) => a._sx - b._sx);
-  const box = names.map(el => { const w = el.offsetWidth, h = el.offsetHeight; return {el, w, h, l:el._sx - w/2, t:el._sy + 10}; });
-  const GAP = 8, vOver = (a, b) => a.t < b.t + b.h && b.t < a.t + a.h;
-  for (let i = 1; i < box.length; i++) for (let j = i - 1; j >= 0; j--)
-    if (vOver(box[i], box[j])) box[i].l = Math.max(box[i].l, box[j].l + box[j].w + GAP);
-  for (let i = box.length - 1; i >= 0; i--){                  // keep the last ones on screen, pushing the others left
-    let lim = innerWidth - 8 - box[i].w;
-    for (let j = i + 1; j < box.length; j++) if (vOver(box[i], box[j])) lim = Math.min(lim, box[j].l - GAP - box[i].w);
-    if (box[i].l > lim) box[i].l = lim;
-  }
-  let d = '';
-  for (const b of box){
-    b.el.style.transform = `translate(${b.l}px,${b.t}px)`;
-    const cx = b.l + b.w/2;
-    if (Math.abs(cx - b.el._sx) > 6) d += `M${b.el._sx.toFixed(1)} ${(b.el._sy + 3).toFixed(1)}L${cx.toFixed(1)} ${(b.t + 1).toFixed(1)}`;
-  }
-  leaders.setAttribute('d', d);
-}
-const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-svg.setAttribute('style', 'position:absolute;inset:0;width:100%;height:100%;overflow:visible');
-const leaders = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-leaders.setAttribute('style', 'fill:none;stroke:var(--ink-2);stroke-width:1;opacity:.7');
-svg.appendChild(leaders); labelsEl.prepend(svg);
-
+keepAwake();
+document.addEventListener('visibilitychange', keepAwake);       // the lock is dropped when the page is hidden; take it again
+addEventListener('pointerdown', keepAwake);                     // some phones only allow it after a tap
 function applyTheme(){
-  scene.background = new THREE.Color(css('--bg'));
+  scene.background = new THREE.Color(css('--bg')); scene.fog.color.set(css('--bg'));
   const dark = getComputedStyle(document.documentElement).colorScheme.includes('dark');
-  groundMat.color.set(dark ? 0x232a22 : 0xd5dbd2);
+  groundMat.color.set(dark ? 0x9aa39a : 0xd5dbd2);        // stays light enough for the ground text
+  grid.material.color.set(0x000000);
 }
 function resize(){ renderer.setSize(innerWidth, innerHeight, false); persp.aspect = innerWidth/innerHeight; persp.updateProjectionMatrix(); applyOrbit(); if (cur && !anim) frameCamera(cur.frame); }
 addEventListener('resize', resize);
@@ -473,8 +496,10 @@ if (q.get('step')){
     if (t >= 1){ anim = null; showStepNo(); }
   }
   groundLine.visible = camera === ortho;
+  const dist = camera.position.distanceTo(orbit.target);
+  if (camera === ortho){ scene.fog.near = 1e6; scene.fog.far = 2e6; } else { scene.fog.near = dist*0.6; scene.fog.far = dist*1.6; }
+  grid.position.x = Math.round(orbit.target.x/10)*10; grid.position.z = Math.round(orbit.target.z/10)*10;   // grid follows the view
   renderer.render(scene, camera);
-  updateLabels();
   requestAnimationFrame(loop);
 })();
 })();
