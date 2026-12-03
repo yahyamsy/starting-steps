@@ -190,8 +190,10 @@ function morphObject(){
     polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1}));
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24*3), 3));
   const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color:0x2b2f33}));
-  pivot.add(mesh, edges); pivot.position.y = S/2;                    // spin (step 11) about the square's centre
-  mesh.position.y = edges.position.y = -S/2;
+  // spin (step 11) about the middle of B8's own triangular base, so it turns in place and ends in the same spot
+  const PY = S - S*Math.cos(TURN_IN)/2;
+  pivot.add(mesh, edges); pivot.position.y = PY;
+  mesh.position.y = edges.position.y = -PY;
   const sq = [V(-S/2,0,0.15),V(S/2,0,0.15),V(S/2,S,0.15),V(-S/2,S,0.15),V(-S/2,0,0.15)];
   const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sq), new THREE.LineDashedMaterial({color:0x2b2f33, dashSize:2.2, gapSize:1.6}));
   outline.computeLineDistances(); g.add(outline);
@@ -294,7 +296,7 @@ const STEPS = [
     const b5Right = D.x + GRID_L - gridToB8, moveL = (s.inst.B5.x + OBJ.B5.w/2) - b5Right;
     for (const k of ['B1','B2','B3','B4','B5']) s.inst[k].x -= moveL*e;
     for (const k of ['C','A','Bb']) s.inst[k].x += 2*gapR*e;
-    s.inst.grid.op = seg(t, 0.6, 1); }},
+    s.inst.grid.op = t > 0 ? 1 : 0; }},                                                        //    grid shows at once
 ];
 function runStep(s, i, t){
   const st = STEPS[i], f0 = s.frame, end = clone(s);
@@ -335,7 +337,7 @@ function apply(s){
 function placeLabels(){ const front = camera === ortho; for (const k in OBJ) if (OBJ[k].label) OBJ[k].label.place(front); }
 
 /* ---------- camera: orbit / pan / zoom + framing each step ---------- */
-const VIEWS = {iso:{theta:0.4, phi:1.2}, front:{theta:0, phi:Math.PI/2}};
+const VIEWS = {iso:{theta:0.4, phi:1.2}, front:{theta:0, phi:Math.PI/2}, top:{theta:0, phi:0.03}};   // top: only via ?view=top (for checking)
 let viewName = 'iso';
 const orbit = {target:V(0,50,0), theta:VIEWS.iso.theta, phi:VIEWS.iso.phi, radius:300};
 function applyOrbit(){
@@ -374,7 +376,7 @@ function frameCamera(f){
 }
 function setView(v){
   viewName = v; orbit.theta = VIEWS[v].theta; orbit.phi = VIEWS[v].phi;
-  camera = v === 'front' ? ortho : persp; placeLabels();
+  camera = v === 'front' || v === 'top' ? ortho : persp; placeLabels();
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (cur) frameCamera(cur.frame);
 }
