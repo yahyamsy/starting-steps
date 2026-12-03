@@ -62,7 +62,7 @@ const TURN_IN = 30 * Math.PI/180; // step 8: side facades rotate 30 deg inward
 const TEXT = {                    // labels shown under each building (from the model)
   B1: {name:'New-York', h:'93m'}, B2: {name:'Washington', h:'167m'}, B3: {name:'Dubai', h:'150m'},
   B4: {name:'India', h:'240m'},   B5: {name:'Paris', sub:['10,000-ton'], h:'330m'},
-  B9: {sub:['Dhs 12-million', 'BUA 14,400 m²']},
+  B9: {sub:['BUA 14,400 m²', 'Dhs 12-million']},
 };
 const MORPH = [[400, 99850], [173, 43200], [58, 14400]];   // Dhs million / BUA m² for B6, B7, B8
 
@@ -111,7 +111,8 @@ function modelObject(key, cx, flat){
       const png = m.tex.startsWith('data:image/png');
       mat = new (flat ? THREE.MeshBasicMaterial : THREE.MeshLambertMaterial)({map:tx, side:THREE.DoubleSide, alphaTest: png ? 0.5 : 0});
     } else {
-      mat = new THREE.MeshLambertMaterial({color:new THREE.Color(`rgb(${m.color.join(',')})`), side:THREE.DoubleSide,
+      const rgb = key === 'B5' ? [58,58,58] : m.color;          // B5: the untextured (white) balcony faces made dark like the rest
+      mat = new THREE.MeshLambertMaterial({color:new THREE.Color(`rgb(${rgb.join(',')})`), side:THREE.DoubleSide,
         polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1});
     }
     geo.computeVertexNormals(); g.add(new THREE.Mesh(geo, mat));
@@ -224,7 +225,7 @@ OBJ.D = modelObject('B9');                    // B9
 OBJ.grid = modelObject('grid', b9.cx);        // keeps its place under B9
 OBJ.A = morphObject(); OBJ.Bb = morphObject(); OBJ.C = morphObject();
 for (const k of ['B1','B2','B3','B4','B5']) heightDim(OBJ[k], TEXT[k].h, k === 'B5');
-heightDim(OBJ.A, '330m');                    // B6 height (shown until it turns into B7; copies show none)
+for (const k of ['A','Bb','C']) heightDim(OBJ[k], '330m');   // B6, B7, B8 all 330 m
 const C6 = bounds(['B6']).cx;                 // where B6 stands in the model
 const gb = bounds(['grid']), GRID_L = gb.mn[0] - b9.cx, GRID_R = gb.mx[0] - b9.cx;   // grid edges relative to B9's centre
 
@@ -232,12 +233,12 @@ const gb = bounds(['grid']), GRID_L = gb.mn[0] - b9.cx, GRID_R = gb.mx[0] - b9.c
 const fmtInt = n => Math.round(n).toLocaleString('en-US');
 for (const k of ['B1','B2','B3','B4','B5']) groundLabel(OBJ[k], [TEXT[k].name, ...(TEXT[k].sub || [])], true);
 groundLabel(OBJ.D, TEXT.B9.sub, false);
-for (const k of ['A','Bb','C']) groundLabel(OBJ[k], ['Dhs 400-million', 'BUA 99,850 m²'], false);
+for (const k of ['A','Bb','C']) groundLabel(OBJ[k], ['BUA 99,850 m²', 'Dhs 400-million'], false);
 // morph shapes: Dhs / BUA count down while the shape changes
 function morphLines(st){
   const f = st.pb > 0 ? 1 + st.pb : st.pa, i = Math.min(1, Math.floor(f)), u = f - i;
   const lo = MORPH[i], hi = MORPH[Math.min(2, i+1)];
-  return [`Dhs ${fmtInt(lo[0] + (hi[0]-lo[0])*u)}-million`, `BUA ${fmtInt(lo[1] + (hi[1]-lo[1])*u)} m²`];
+  return [`BUA ${fmtInt(lo[1] + (hi[1]-lo[1])*u)} m²`, `Dhs ${fmtInt(lo[0] + (hi[0]-lo[0])*u)}-million`];
 }
 const FRONT_REACH = Math.max(...Object.values(OBJ).filter(o => o.label).map(o => o.label.userData.len)) + 10;   // ground text depth
 su.traverse(m => { if (m.material) m.material.fog = false; });   // only the ground and grid fade with distance
@@ -275,7 +276,8 @@ const STEPS = [
   reveal('A',  ['B5','A']),                                                                    // 6  B6
   {dur:2.2, keys:['B5','A','Bb'], pose(s,t){                                                  // 7  copy of B6 slides right 50 m
     s.inst.Bb.op = t > 0 ? 1 : 0; s.inst.Bb.x = C6 + PITCH*seg(t, 0.1, 1); }},
-  {dur:3,   keys:['B5','A','Bb'], pose(s,t){ s.inst.A.pa = seg(t, 0.05, 0.95); }},            // 8  middle B6 -> B7
+  {dur:3,   keys:['B5','A','Bb'], pose(s,t){ s.inst.A.pa = seg(t, 0.05, 0.95);                 // 8  middle B6 -> B7,
+    s.inst.B5.op = 1 - 0.4*seg(t, 0.05, 0.95); }},                                             //    B5 fades 40%
   {dur:2.2, keys:['B5','C','A','Bb'], pose(s,t){                                              // 9  B7 + B6 shift right, B7 copy stays
     const e = seg(t, 0.1, 1);
     s.inst.A.x = C6 + PITCH*e; s.inst.Bb.x = C6 + PITCH*(1 + e);
@@ -327,7 +329,6 @@ function apply(s){
     o.g.position.x = k === 'grid' ? s.inst.D.x : st.x;
     setOpacity(o, st.op);
     if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; }
-    if (o.dim) o.dim.visible = !o.set || (st.pa === 0);
     if (o.label && o.set) o.label.setLines(morphLines(st));
   }
 }
