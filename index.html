@@ -98,7 +98,7 @@ function bounds(keys){
   }
   return {mn, mx, cx:(mn[0]+mx[0])/2};
 }
-const B5_DARK = new THREE.Color('rgb(38,38,38)');
+const B5_RGB = 90, B5_DARK = new THREE.Color(`rgb(${B5_RGB},${B5_RGB},${B5_RGB})`);   // B5 colour (one grey)
 function modelObject(key, cx, flat){
   const d = SS_GEO[key], g = new THREE.Group(), b = bounds([key]);
   if (cx === undefined) cx = b.cx;
@@ -211,10 +211,10 @@ function morphObject(){
     polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1}));
   const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24*3), 3));
   const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color:0x2b2f33}));
-  // spin (step 11) about the middle of B8's own triangular base, so it turns in place and ends in the same spot
-  const PY = S - S*Math.cos(TURN_IN)/2;
-  pivot.add(mesh, edges); pivot.position.y = PY;
-  mesh.position.y = edges.position.y = -PY;
+  // step 11: B8 turns 180 deg about a vertical axis through its top tip, while the tip travels straight from the back
+  // (middle of the back edge, y = S) to the front (y = S - S cos30) - it ends flipped inside the same footprint.
+  pivot.add(mesh, edges); pivot.position.y = S;
+  mesh.position.y = edges.position.y = -S;
   const sq = [V(-S/2,0,0.15),V(S/2,0,0.15),V(S/2,S,0.15),V(-S/2,S,0.15),V(-S/2,0,0.15)];
   const outline = new THREE.Line(new THREE.BufferGeometry().setFromPoints(sq), new THREE.LineDashedMaterial({color:0x2b2f33, dashSize:2.2, gapSize:1.6}));
   outline.computeLineDistances(); g.add(outline);
@@ -350,7 +350,7 @@ function setOpacity(o, op){
 function fogB5(o, fade, op){
   const key = fade + ',' + op; if (o.fogKey === key) return; o.fogKey = key;
   const bg = new THREE.Color(css('--bg')).getStyle().match(/\d+(\.\d+)?/g).map(Number);   // blend in screen (sRGB) values,
-  const c = new THREE.Color().setStyle(`rgb(${bg.slice(0,3).map(v => Math.round(38 + (v - 38)*fade)).join(',')})`);   // so 40% looks like 40%
+  const c = new THREE.Color().setStyle(`rgb(${bg.slice(0,3).map(v => Math.round(B5_RGB + (v - B5_RGB)*fade)).join(',')})`);   // so 40% looks like 40%
   o.g.traverse(m => {
     const mt = m.material; if (!mt) return;
     if (mt.userData.b5) mt.color.copy(c);
@@ -364,7 +364,7 @@ function apply(s){
     o.g.position.x = k === 'grid' ? s.inst.D.x : st.x;
     setOpacity(o, st.op);
     if (k === 'B5') fogB5(o, st.fade || 0, st.op);
-    if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; }
+    if (o.set){ o.set(st.pa, st.pb); o.pivot.rotation.z = st.rot; o.pivot.position.y = S - S*Math.cos(TURN_IN)*st.rot/Math.PI; }
     if (o.label && o.set) o.label.setLines(morphLines(st));
   }
 }
