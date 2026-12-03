@@ -17,7 +17,8 @@ button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid 
 .views button{font-size:13px;padding:6px 12px}
 .views button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
 .bar{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:22px}   /* no panel: floats over the scene */
-.bar button{width:56px;height:44px;font-size:24px;font-weight:700;line-height:1;background:var(--surface-50);border-color:rgba(127,127,127,.35);backdrop-filter:blur(2px)}
+.bar button{width:56px;height:44px;font-size:24px;font-weight:700;line-height:1;background:rgba(255,255,255,.35);border-color:rgba(127,127,127,.3)}
+.bar button:hover{background:rgba(255,255,255,.6)}
 .bar button:disabled{opacity:.35;cursor:default}
 .hint{position:fixed;right:12px;bottom:12px;font-size:11.5px;color:var(--ink-2);max-width:260px;text-align:right}
 #turn{display:none;position:fixed;top:12px;left:12px;right:12px;text-align:center;font-size:13px;padding:6px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
@@ -148,15 +149,17 @@ function textPlate(template, lineH, color, boldFirst){
   return plate;
 }
 const GREY = '#6f767d';
-// height: grey vertical line on the building's centre line (just in front of it), text centred above the top.
-// Both are fixed in the scene, facing the front.
-function heightDim(o, text){
-  const y = Math.min(o.dmin, 0) - 1, t = Math.max(2, o.h*0.02);
-  const pts = [V(0,y,0),V(0,y,o.h), V(-t,y,0),V(t,y,0), V(-t,y,o.h),V(t,y,o.h)];
+// height: grey vertical line slightly left of the building's centre, just in front of it (B5: halfway into
+// its depth, through the open middle). Text centred above the top. Fixed in the scene, facing the front.
+const DIM_TEXT_H = 93*0.065;                   // every height text is the size of B1's
+function heightDim(o, text, midDepth){
+  const y = midDepth ? (o.dmin + o.dmax)/2 : Math.min(o.dmin, 0) - 1, t = 2;
+  const x = -Math.max(1.5, o.w*0.04);
+  const pts = [V(x,y,0),V(x,y,o.h), V(x-t,y,0),V(x+t,y,0), V(x-t,y,o.h),V(x+t,y,o.h)];
   const g = new THREE.Group();
   g.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({color:0x8a9096})));
-  const lineH = Math.max(6, o.h*0.065), plate = textPlate([text], lineH, GREY, true);
-  plate.rotation.x = Math.PI/2; plate.position.set(0, y, o.h + lineH*0.6);
+  const lineH = DIM_TEXT_H, plate = textPlate([text], lineH, GREY, true);
+  plate.rotation.x = Math.PI/2; plate.position.set(x, y, o.h + lineH*0.6);
   g.add(plate); o.g.add(g);
   o.dim = g;
 }
@@ -220,7 +223,7 @@ const b9 = bounds(['B9']);
 OBJ.D = modelObject('B9');                    // B9
 OBJ.grid = modelObject('grid', b9.cx);        // keeps its place under B9
 OBJ.A = morphObject(); OBJ.Bb = morphObject(); OBJ.C = morphObject();
-for (const k of ['B1','B2','B3','B4','B5']) heightDim(OBJ[k], TEXT[k].h);
+for (const k of ['B1','B2','B3','B4','B5']) heightDim(OBJ[k], TEXT[k].h, k === 'B5');
 heightDim(OBJ.A, '330m');                    // B6 height (shown until it turns into B7; copies show none)
 const C6 = bounds(['B6']).cx;                 // where B6 stands in the model
 const gb = bounds(['grid']), GRID_L = gb.mn[0] - b9.cx, GRID_R = gb.mx[0] - b9.cx;   // grid edges relative to B9's centre
@@ -278,10 +281,10 @@ const STEPS = [
     s.inst.A.x = C6 + PITCH*e; s.inst.Bb.x = C6 + PITCH*(1 + e);
     Object.assign(s.inst.C, {op: t > 0 ? 1 : 0, x:C6, pa:1}); }},
   {dur:3,   keys:['B5','C','A','Bb'], pose(s,t){ s.inst.C.pb = seg(t, 0.05, 0.95); }},       // 10 left B7 -> B8
-  {dur:2.5, keys:['B5','D','C','A','Bb'], pose(s,t){                                          // 11 shift right, B9 fades in (1 s), B8 turns 180
-    const e = seg(t, 0, 0.6), f = clamp01((t - 0.6)/0.4);
+  {dur:1,   keys:['B5','D','C','A','Bb'], pose(s,t){                                          // 11 all at once, 1 s: shift right,
+    const e = ease(t), f = t;                                                                    //    B9 fades in, B8 turns 180
     s.inst.C.x = C6 + PITCH*e; s.inst.A.x = C6 + PITCH*(1 + e); s.inst.Bb.x = C6 + PITCH*(2 + e);
-    s.inst.D.op = f; s.inst.C.rot = Math.PI*ease(f); }},
+    s.inst.D.op = f; s.inst.C.rot = Math.PI*f; }},
   {dur:3,   keys:['B5','D','C','A','Bb','grid'], pose(s,t){                                   // 12 3x space right of B9, grid;
     const e = seg(t, 0, 0.6), D = s.inst.D, wD = OBJ.D.w;                                     //    grid-to-B5 = grid-to-B8
     const gapR = (s.inst.C.x - S/2) - (D.x + wD/2);
@@ -358,7 +361,7 @@ function frameCamera(f){
   }
   orbit.target.set((f.x0 + f.x1)/2, f.h*0.4, (FRONT_REACH - f.d)/2);
   orbit.radius = Math.max(f.h, f.x1 - f.x0)*2;
-  const W = innerWidth, Hh = innerHeight, bot = -1 + 2*Math.min(90, Hh*0.22)/Hh, top = 1 - 2*Math.min(56, Hh*0.12)/Hh;
+  const W = innerWidth, Hh = innerHeight, bot = -1 + 2*10/Hh, top = 1 - 2*Math.min(56, Hh*0.12)/Hh;   // buttons may sit over the scene
   for (let it = 0; it < 6; it++){
     applyOrbit(); camera.updateMatrixWorld();
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
